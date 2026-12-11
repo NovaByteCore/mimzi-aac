@@ -146,6 +146,8 @@ export interface GridSize {
   cols: number;
 }
 
+export type NavTab = 'talk' | 'myday' | 'favorites' | 'people';
+
 export interface Settings {
   /** Fixed grid, used when `layoutMode` is 'fixed' (and as the first guess for auto). */
   grid: GridSize;
@@ -172,6 +174,18 @@ export interface Settings {
   textScale: number;
   /** Board picture size: 1 = normal; bigger = fewer, larger pictures per page (auto layout). */
   tileScale?: number;
+  /** Touch: speak when the finger lifts (default) or as soon as it touches. */
+  touchMode?: 'lift' | 'touch';
+  /** Touch: the finger must stay this long before a tap counts (ignores brushes). 0 = off. */
+  touchHoldMs?: number;
+  /** Touch: after a word, ignore further taps for this long (stops fast repeats). 0 = off. */
+  touchRepeatMs?: number;
+  /** Order of the Favorites words (tile ids); words not listed come after. */
+  favoriteOrder?: string[];
+  /** Order of the bottom tabs (Grown-ups always stays last). */
+  navOrder?: NavTab[];
+  /** Bottom tabs a grown-up has hidden (Talk can't be hidden). */
+  navHidden?: NavTab[];
   /** Board on one page: pictures shrink so every word on a page fits on one screen (default on). */
   onePage?: boolean;
   /** Quick Words bar size relative to normal (1). */

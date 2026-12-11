@@ -1,6 +1,7 @@
 import { useMimzi } from '../state/MimziStore';
 import { WordsPanel } from './WordsPanel';
 import { BoardPreview } from './BoardPreview';
+import { ArrangePanel } from './ArrangePanel';
 import { CategoriesPanel } from './CategoriesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { QuickWordsPanel } from './QuickWordsPanel';
@@ -18,6 +19,7 @@ import { pendingItems } from '../lib/grow';
 import { useEffect, useState } from 'react';
 
 export type Tab =
+  | 'arrange'
   | 'words'
   | 'wob'
   | 'grow'
@@ -42,6 +44,7 @@ const SECTIONS: { title: string; tabs: { id: Tab; label: string }[] }[] = [
       { id: 'grow', label: 'Grow My Words' },
       { id: 'groups', label: 'Pages' },
       { id: 'quick', label: 'Quick words' },
+      { id: 'arrange', label: 'Arrange & tabs' },
     ],
   },
   { title: 'Visual schedules', tabs: [{ id: 'myday', label: 'Visual schedules' }] },
@@ -135,7 +138,7 @@ export function ParentMode({ onExit, start }: { onExit: () => void; start?: Pare
         </button>
       )}
       <main className="parent-main" role="tabpanel">
-        {(tab === 'words' || tab === 'wob' || tab === 'groups' || tab === 'quick' || tab === 'settings') && (
+        {(tab === 'words' || tab === 'wob' || tab === 'groups' || tab === 'quick' || tab === 'arrange' || tab === 'settings') && (
           <BoardPreview page={tab === 'words' && previewPage && !previewPage.startsWith('__') ? previewPage : undefined} />
         )}
         {tab === 'words' && <WordsPanel initialCategoryId={start?.categoryId} onCategory={setPreviewPage} />}
@@ -143,6 +146,7 @@ export function ParentMode({ onExit, start }: { onExit: () => void; start?: Pare
         {tab === 'grow' && <GrowPanel />}
         {tab === 'groups' && <CategoriesPanel />}
         {tab === 'quick' && <QuickWordsPanel />}
+        {tab === 'arrange' && <ArrangePanel />}
         {tab === 'voice' && <VoicePanel />}
         {tab === 'symbols' && <SymbolLibraryPanel />}
         {tab === 'photos' && <PhotoLibraryPanel />}

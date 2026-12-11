@@ -22,6 +22,8 @@ import type { MyDayTool, SpeechState, Tile, Utterance } from './types';
 import { ParentGate } from './parent/ParentGate';
 import type { ParentStart } from './parent/ParentMode';
 import { isPreview, listenForChanges, previewPage } from './lib/preview';
+import { navOrder, orderFavorites } from './parent/ArrangePanel';
+import { warmUpNativeTts } from './lib/nativeTts';
 import { ParentMode } from './parent/ParentMode';
 import { MyDayView } from './components/MyDayView';
 import { ScheduleEditor } from './parent/schedule/ScheduleEditor';
@@ -49,6 +51,10 @@ export function App() {
   const [stack, setStack] = useState<string[]>(previewPage && previewPage !== HOME_PAGE ? [HOME_PAGE, previewPage] : [HOME_PAGE]);
   // Board preview inside Parent Mode: reload when the grown-up changes something.
   useEffect(() => (isPreview ? listenForChanges(() => location.reload()) : undefined), []);
+  // Start the tablet's voice right away so the first tap is heard (Android app only).
+  useEffect(() => {
+    if (!isPreview) warmUpNativeTts();
+  }, []);
   const categoryId = stack[stack.length - 1];
   const setCategoryId = (id: string) => setStack(id === HOME_PAGE ? [HOME_PAGE] : [HOME_PAGE, id]);
   const lastTap = useRef<{ id: string; at: number }>({ id: '', at: 0 });
@@ -224,9 +230,10 @@ export function App() {
         : 'No pictures here yet. A grown-up can add them in Parent Mode.';
   } else if (view === 'favorites') {
     const catOrder = new Map(categories.map((c) => [c.id, c.order]));
-    boardTiles = tiles
-      .filter((t) => t.favorite && !t.deletedAt)
-      .sort((a, b) => (catOrder.get(a.categoryId) ?? 99) - (catOrder.get(b.categoryId) ?? 99) || a.order - b.order);
+    boardTiles = orderFavorites(
+      tiles.filter((t) => t.favorite && !t.deletedAt).sort((a, b) => (catOrder.get(a.categoryId) ?? 99) - (catOrder.get(b.categoryId) ?? 99) || a.order - b.order),
+      settings.favoriteOrder,
+    );
     boardLabel = 'Favorites';
     slotted = false;
     emptyMessage = 'No favorites yet. Tap Edit favorites to add words.';
@@ -363,18 +370,16 @@ export function App() {
       </aside>
 
       <nav className="main-nav" aria-label="Main">
-        <button type="button" className={`nav-btn${view === 'talk' ? ' nav-on' : ''}`} onClick={() => setView('talk')} aria-current={view === 'talk' ? 'page' : undefined}>
-          <Icon name="talk" size={26} /> Talk
-        </button>
-        <button type="button" className={`nav-btn${view === 'myday' ? ' nav-on' : ''}`} onClick={() => setView('myday')} aria-current={view === 'myday' ? 'page' : undefined}>
-          <Icon name="day" size={26} /> My Day
-        </button>
-        <button type="button" className={`nav-btn${view === 'favorites' ? ' nav-on' : ''}`} onClick={() => setView('favorites')} aria-current={view === 'favorites' ? 'page' : undefined}>
-          <Icon name="star" size={26} /> Favorites
-        </button>
-        <button type="button" className={`nav-btn${view === 'people' ? ' nav-on' : ''}`} onClick={() => setView('people')} aria-current={view === 'people' ? 'page' : undefined}>
-          <Icon name="people" size={26} /> My People
-        </button>
+        {navOrder(settings.navOrder)
+          .filter((id) => id === 'talk' || !(settings.navHidden ?? []).includes(id))
+          .map((id) => {
+            const meta = { talk: ['talk', 'Talk'], myday: ['day', 'My Day'], favorites: ['star', 'Favorites'], people: ['people', 'My People'] }[id] as [string, string];
+            return (
+              <button key={id} type="button" className={`nav-btn${view === id ? ' nav-on' : ''}`} onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined}>
+                <Icon name={meta[0]} size={26} /> {meta[1]}
+              </button>
+            );
+          })}
         <HoldButton
           className="nav-btn nav-parent"
           label="Grown-ups: Parent Mode (asks for the PIN)"

@@ -2241,7 +2241,7 @@ test('Android app: speech uses the tablet engine when the web view has no browse
         isNativePlatform: () => true,
         getPlatform: () => 'android',
         Plugins: { TextToSpeech: {
-          speak: (o) => { window.__native.push(o); return Promise.resolve(); },
+          speak: (o) => { if (!String(o.text).trim()) { window.__warm = (window.__warm || 0) + 1; return Promise.resolve(); } window.__native.push(o); return Promise.resolve(); },
           stop: () => Promise.resolve(),
         } },
       };
@@ -2257,6 +2257,7 @@ test('Android app: speech uses the tablet engine when the web view has no browse
   await page.waitForFunction(() => (window as unknown as { __native: unknown[] }).__native.length > 0);
   const calls = await page.evaluate(() => (window as unknown as { __native: { text: string; lang: string; rate: number }[] }).__native);
   assert.equal(calls[0].text.toLowerCase(), 'want');
+  assert.ok(((await page.evaluate(() => (window as unknown as { __warm?: number }).__warm)) ?? 0) >= 1, 'the voice was started when Mimzi opened');
   assert.match(calls[0].lang, /^en/);
   assert.ok(calls[0].rate > 0.5 && calls[0].rate <= 1.5);
   assert.equal(await page.getByTestId('speech-fail').count(), 0, 'no failure banner');
@@ -2281,6 +2282,7 @@ function nativeStub(readyAfterMs: number, failText = false) {
       getPlatform: () => 'android',
       Plugins: { TextToSpeech: {
         speak: (o) => {
+          if (!String(o.text).trim()) return Promise.resolve(); // start-up warm-up word
           window.__native.push(o.text);
           if (Date.now() < window.__notReadyUntil) return Promise.reject(Object.assign(new Error('Not yet initialized or not available on this device.'), { code: 'UNAVAILABLE' }));
           if (window.__failText) return Promise.reject(new Error('Failed to read text.'));
@@ -2884,5 +2886,80 @@ test('safe start: Mimzi still comes up when the tablet blocks its small settings
   await page.addInitScript({ content: `Object.defineProperty(window, 'localStorage', { get() { throw new Error('storage blocked'); } });` });
   await page.reload();
   await page.locator('.board-grid .tile').first().waitFor();
+  await ctx.close();
+});
+
+test('touch: a long press or a slight slide still speaks; sliding onto another picture does not; touch settings work', async () => {
+  const { ctx, page } = await openApp({ width: 960, height: 600 });
+  const said = async () => (await page.getByTestId('sentence-chip').allTextContents()).join(' ');
+  const tile = page.locator('.board-grid [data-tile-id="core-want"]');
+  const box = (await tile.boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  // Long press (1.2 s) with a small wobble: counts.
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 8, cy + 6);
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  assert.match((await said()) ?? '', /want/);
+  // Slide far away before lifting: doesn't count.
+  await page.getByRole('button', { name: 'Clear message' }).click();
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + box.width * 2.5, cy);
+  await page.mouse.up();
+  assert.doesNotMatch((await said()) ?? '', /want/);
+
+  // "Hold before it counts" 0.3 s: a quick tap is ignored, a held one counts.
+  await enterParentMode(page);
+  await page.getByRole('tab', { name: 'Board & accessibility' }).click();
+  await page.getByTestId('touch-hold').selectOption('300');
+  await page.getByRole('button', { name: /back to Talk/ }).click();
+  await tile.waitFor();
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.up();
+  assert.doesNotMatch((await said()) ?? '', /want/);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  assert.match((await said()) ?? '', /want/);
+  await ctx.close();
+});
+
+test('Arrange & tabs: reorder and hide bottom tabs, reorder Favorites and My People', async () => {
+  const { ctx, page } = await openApp({ width: 960, height: 600 });
+  const navNames = async () => (await page.locator('.main-nav .nav-btn').allTextContents()).map((t) => t.trim());
+  await enterParentMode(page);
+  await page.getByRole('tab', { name: 'Arrange & tabs' }).click();
+  // Tabs: My People to the top, hide My Day.
+  const tabs = page.getByTestId('order-tabs');
+  await tabs.locator('li[data-order-key="people"]').getByRole('button', { name: 'Move to the top' }).click();
+  await tabs.getByLabel('Show My Day').click();
+  await expectEventually(async () => !(await tabs.getByLabel('Show My Day').isChecked()), 'My Day unticked');
+  // Favorites: last one to the top.
+  await page.getByRole('tab', { name: 'Favorites' }).click();
+  const favRows = page.getByTestId('order-favorites').locator('li');
+  const lastFav = await favRows.last().getAttribute('data-order-key');
+  await favRows.last().getByRole('button', { name: 'Move to the top' }).click();
+  // My People: second person up.
+  await page.getByRole('tab', { name: 'My People' }).click();
+  const peopleRows = page.getByTestId('order-people').locator('li');
+  const second = await peopleRows.nth(1).getAttribute('data-order-key');
+  await peopleRows.nth(1).getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: /back to Talk/ }).click();
+
+  const names = await navNames();
+  assert.match(names[0], /My People/);
+  assert.ok(!names.some((n) => /My Day/.test(n)), 'My Day hidden');
+  await page.locator('.main-nav').getByRole('button', { name: /Favorites/ }).click();
+  assert.equal(await page.locator('.board-grid .tile').first().getAttribute('data-tile-id'), lastFav);
+  await page.locator('.main-nav').getByRole('button', { name: /My People/ }).click();
+  assert.equal(await page.locator('.board-grid .tile').first().getAttribute('data-tile-id'), second);
+  // Kept after reopening.
+  await page.reload();
+  await page.locator('.board-grid .tile').first().waitFor();
+  assert.match((await navNames())[0], /My People/);
   await ctx.close();
 });

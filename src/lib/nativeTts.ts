@@ -87,6 +87,7 @@ export function nativeSpeak(text: string, o: NativeSpeakOptions): Promise<SpeakR
 }
 
 function speakOne(text: string, o: NativeSpeakOptions): Promise<SpeakResult> {
+  realWordSpoken = true;
   const id = ++seq;
   return new Promise<SpeakResult>((resolve) => {
     let done = false;
@@ -142,6 +143,29 @@ function speakOne(text: string, o: NativeSpeakOptions): Promise<SpeakResult> {
   });
 }
 
+let realWordSpoken = false;
+let warming = false;
+/**
+ * Start the tablet's speech engine as soon as Mimzi opens, with a silent word, so the first
+ * picture Hugo taps is heard straight away (the engine takes a few seconds to start, and the
+ * very first word after that can be clipped while the speaker wakes up). Stops as soon as a
+ * real word is tapped, so it never cuts one off.
+ */
+export function warmUpNativeTts(): void {
+  if (warming || !nativeTtsAvailable()) return;
+  warming = true;
+  const t0 = Date.now();
+  const tryOnce = (): void => {
+    if (realWordSpoken) return;
+    call('speak', { text: ' ', lang: 'en-US', rate: 1, pitch: 1, volume: 0, category: 'playback', queueStrategy: 1 }).catch(async (e: unknown) => {
+      if (realWordSpoken || !notReadyYet(e) || Date.now() - t0 > NATIVE_READY_WAIT_MS) return;
+      await sleep(READY_POLL_MS);
+      tryOnce();
+    });
+  };
+  tryOnce();
+}
+
 /** Stop speech now (Clear, leaving the board…). Words waiting for the engine are dropped too. */
 export function nativeStop(): void {
   if (!nativeTtsAvailable()) return;
@@ -151,6 +175,8 @@ export function nativeStop(): void {
 
 /** Test hook: forget engine state between tests. */
 export function resetNativeTtsForTests(): void {
+  realWordSpoken = false;
+  warming = false;
   seq = 0;
   current = null;
   queueTail = Promise.resolve();

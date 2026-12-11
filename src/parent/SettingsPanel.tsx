@@ -57,6 +57,39 @@ export function SettingsPanel() {
         <span>Text size ({Math.round(settings.textScale * 100)}%)</span>
         <input type="range" min={0.8} max={1.6} step={0.1} value={settings.textScale} onChange={(e) => updateSettings({ textScale: Number(e.target.value) })} />
       </label>
+      <fieldset className="field touch-settings">
+        <legend>Touch</legend>
+        <label className="field">
+          <span>Speak when the finger…</span>
+          <select value={settings.touchMode ?? 'lift'} onChange={(e) => updateSettings({ touchMode: e.target.value as 'lift' | 'touch' })} data-testid="touch-mode">
+            <option value="lift">lifts off the picture (usual)</option>
+            <option value="touch">touches the picture (fastest)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Hold before it counts</span>
+          <select value={settings.touchHoldMs ?? 0} onChange={(e) => updateSettings({ touchHoldMs: Number(e.target.value) })} data-testid="touch-hold">
+            <option value={0}>No wait — every touch counts</option>
+            <option value={150}>A quick touch (0.15 s) — ignores brushes</option>
+            <option value={300}>Short hold (0.3 s)</option>
+            <option value={600}>Longer hold (0.6 s)</option>
+            <option value={1000}>Long hold (1 s)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>After a word, ignore taps for</span>
+          <select value={settings.touchRepeatMs ?? 0} onChange={(e) => updateSettings({ touchRepeatMs: Number(e.target.value) })} data-testid="touch-repeat">
+            <option value={0}>No wait</option>
+            <option value={500}>0.5 seconds</option>
+            <option value={1000}>1 second</option>
+            <option value={2000}>2 seconds</option>
+          </select>
+        </label>
+        <small className="muted">
+          A tap now counts even if the finger slides a little or presses for a long time. If taps still get missed, choose “touches the picture”. If Hugo
+          sets off words by brushing past, add a hold.
+        </small>
+      </fieldset>
       <label className="check">
         <input type="checkbox" checked={settings.onePage ?? true} onChange={(e) => updateSettings({ onePage: e.target.checked })} data-testid="one-page" />
         Everything on one page — pictures shrink so all of a page’s words fit on one screen (no page arrows)
