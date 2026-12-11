@@ -101,11 +101,22 @@ export async function requestToken(scopes: string[], opts: { prompt?: '' | 'cons
     const wantedNative = [...new Set([...(token ? [...token.scopes] : []), ...SCOPES.profile, ...scopes])];
     try {
       const r = await nativeGoogleLogin(wantedNative);
-      token = { value: r.token, expiresAt: Date.now() + 55 * 60_000, scopes: new Set(wantedNative) };
+      // Google's screen has a tick box per permission (unticked by default): find out what was really allowed.
+      const granted = (await grantedScopes(r.token)) ?? new Set(wantedNative);
+      token = { value: r.token, expiresAt: Date.now() + 55 * 60_000, scopes: granted };
+      const missingNative = scopes.filter((sc) => !granted.has(sc));
+      if (missingNative.length) {
+        throw new Error(
+          missingNative.some((sc) => sc.includes('photospicker'))
+            ? 'NOTTICKED:Google Photos wasn’t ticked on Google’s screen. Tap again and tick the Google Photos box (“See and download photos you select”).'
+            : 'NOTTICKED:Some permissions weren’t ticked on Google’s screen. Tap again and tick every box Mimzi asks for.',
+        );
+      }
       quietFailed = false;
       return r.token;
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
+      if (msg.startsWith('NOTTICKED:')) throw new GoogleAuthError(msg.slice('NOTTICKED:'.length), 'denied');
       throw new GoogleAuthError(
         /cancel/i.test(msg) ? 'Google sign-in was cancelled.' : /network|internet|offline/i.test(msg) ? 'Couldn’t reach Google. Check the internet connection.' : `Google sign-in failed: ${msg}`,
         /cancel/i.test(msg) ? 'popup-closed' : /network|internet|offline/i.test(msg) ? 'network' : 'unknown',
@@ -193,4 +204,22 @@ export async function quietToken(scopes: string[], email?: string): Promise<stri
 /** Can Mimzi sync right now without a tap? (a live token, or the Android app can reconnect quietly) */
 export function canSyncQuietly(scopes: string[]): boolean {
   return hasValidToken(scopes) || (nativeGoogleAvailable() && !quietFailed);
+}
+
+/** The permissions Google really granted for this access (null if Google couldn't be asked). */
+export async function grantedScopes(accessToken: string): Promise<Set<string> | null> {
+  try {
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { scope?: string };
+    return new Set((j.scope ?? '').split(' ').filter(Boolean));
+  } catch {
+    return null;
+  }
+}
+
+/** Google refused a permission Mimzi thought it had: forget it so the next tap asks again. */
+export function forgetScopes(scopes: string[]): void {
+  if (!token) return;
+  for (const sc of scopes) token.scopes.delete(sc);
 }

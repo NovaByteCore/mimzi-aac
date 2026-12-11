@@ -10,6 +10,7 @@
  * Mimzi only ever sees the photos that were picked.
  */
 import { config } from '../../config';
+import { forgetScopes, SCOPES } from './auth';
 import { closeBrowserTab, inAndroidApp, nativeDownload, openInBrowserTab } from './native';
 
 const API = 'https://photospicker.googleapis.com/v1';
@@ -62,7 +63,7 @@ export async function pickFromGooglePhotos(opts: PickOptions): Promise<PickedPho
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ pickingConfig: { maxItemCount: String(opts.maxItems ?? 1) } }),
   });
-  if (!created.ok) throw new PhotosPickerError(created.status === 403 ? 'Google Photos access isn’t switched on for this app yet (see setup guide).' : `Google Photos error ${created.status}.`);
+  if (!created.ok) throw new PhotosPickerError(await explainPhotosError(created));
   const session = (await created.json()) as Session;
   const uri = `${session.pickerUri}/autoclose`;
 
@@ -134,4 +135,31 @@ export async function pickFromGooglePhotos(opts: PickOptions): Promise<PickedPho
       }
     }
   }
+}
+
+/** Turn Google's refusal into a clear next step (and ask again for Photos next time when it wasn't allowed). */
+export async function explainPhotosError(r: Response): Promise<string> {
+  let reason = '';
+  let message = '';
+  try {
+    const j = (await r.clone().json()) as { error?: { message?: string; status?: string; details?: { reason?: string }[] } };
+    message = j.error?.message ?? '';
+    reason = [j.error?.status, ...(j.error?.details ?? []).map((d) => d.reason)].filter(Boolean).join(' ');
+  } catch {
+    /* not JSON */
+  }
+  const text = `${reason} ${message}`;
+  if (r.status === 401 || r.status === 403) {
+    if (/SCOPE_INSUFFICIENT|insufficient.*(scope|permission)|insufficientPermissions/i.test(text) || r.status === 401) {
+      forgetScopes(SCOPES.photos);
+      return 'Google Photos permission wasn’t allowed. Tap “From Google Photos” again and tick the Google Photos box on Google’s screen.';
+    }
+    if (/SERVICE_DISABLED|has not been used|is disabled|API_DISABLED/i.test(text)) {
+      return 'Google Photos is switched off in Mimzi’s Google project (Photos Picker API). It needs to be turned on in Google Cloud.';
+    }
+    if (/test user|access_denied|not.*authori[sz]ed/i.test(text)) {
+      return 'This Google account isn’t allowed to use Mimzi yet — it must be added as a test user in Mimzi’s Google project.';
+    }
+  }
+  return `Google Photos said no (${r.status})${message ? `: ${message}` : ''}`;
 }

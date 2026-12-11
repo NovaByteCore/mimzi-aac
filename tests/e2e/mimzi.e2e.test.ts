@@ -2963,3 +2963,37 @@ test('Arrange & tabs: reorder and hide bottom tabs, reorder Favorites and My Peo
   assert.match((await navNames())[0], /My People/);
   await ctx.close();
 });
+
+test('Android app: if the Google Photos box was not ticked, Mimzi says so and asks again next time', async () => {
+  const google = fakeGoogle();
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 600 }, hasTouch: true });
+  await ctx.addInitScript({
+    content: `
+      window.__logins = 0;
+      window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: {
+        TextToSpeech: { speak: () => Promise.resolve(), stop: () => Promise.resolve() },
+        SocialLogin: { initialize: () => Promise.resolve(), logout: () => Promise.resolve(),
+          login: () => { window.__logins++; return Promise.resolve({ provider: 'google', result: { accessToken: { token: 'tok-' + window.__logins }, profile: { email: 'parent@example.com', name: 'P' } } }); } },
+        Browser: { open: () => Promise.resolve(), close: () => Promise.resolve() } } };
+    `,
+  });
+  await mockSymbolServices(ctx);
+  await google.install(ctx);
+  // Google's answer to "what was allowed": Drive and profile, but not Photos.
+  await ctx.route('https://oauth2.googleapis.com/tokeninfo**', (r) =>
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify({ scope: 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.appdata' }) }),
+  );
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await page.waitForSelector('.board-grid .tile');
+  await enterParentMode(page);
+  await page.locator('[data-change-picture="core-want"]').click();
+  await page.getByTestId('use-photo').click();
+  await page.getByRole('button', { name: /From Google Photos/ }).click();
+  await page.getByText(/tick the Google Photos box/).waitFor({ timeout: 8000 });
+  // Next tap asks Google again (doesn't reuse the access that lacks Photos).
+  const before = await page.evaluate(() => (window as unknown as { __logins: number }).__logins);
+  await page.getByRole('button', { name: /From Google Photos/ }).click();
+  await page.waitForFunction((n) => (window as unknown as { __logins: number }).__logins > n, before);
+  await ctx.close();
+});

@@ -248,3 +248,17 @@ test('photo proxy: other websites are refused; redirects never carry the token o
       : new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': 'image/png' } })) as typeof fetch;
   assert.equal((await handlePhotoProxy(req('https://lh3.googleusercontent.com/x', 'Bearer t'), okRedirect)).status, 200);
 });
+
+test('Google Photos refusals are explained with the next step', async () => {
+  const { explainPhotosError } = await import('../../src/lib/google/photosPicker');
+  const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  assert.match(
+    await explainPhotosError(res(403, { error: { status: 'PERMISSION_DENIED', message: 'Request had insufficient authentication scopes.', details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } })),
+    /tick the Google Photos box/,
+  );
+  assert.match(
+    await explainPhotosError(res(403, { error: { status: 'PERMISSION_DENIED', message: 'Photos Picker API has not been used in project 527349701354 before or it is disabled.', details: [{ reason: 'SERVICE_DISABLED' }] } })),
+    /switched off in Mimzi’s Google project/,
+  );
+  assert.match(await explainPhotosError(res(500, { error: { message: 'Backend Error' } })), /\(500\): Backend Error/);
+});
