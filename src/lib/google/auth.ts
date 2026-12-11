@@ -7,6 +7,7 @@
  * makes no requests to Google otherwise.
  */
 import { config } from '../../config';
+import { nativeGoogleAvailable, nativeGoogleLogin, nativeGoogleLogout, nativeGoogleSilent } from './native';
 
 export const SCOPES = {
   profile: ['openid', 'email', 'profile'],
@@ -95,6 +96,33 @@ export function currentToken(): string | null {
 export async function requestToken(scopes: string[], opts: { prompt?: '' | 'consent' | 'select_account'; loginHint?: string } = {}): Promise<string> {
   if (!googleConfigured()) throw new GoogleAuthError('Google sign-in isn’t set up for this copy of Mimzi yet.', 'not-configured');
   if (hasValidToken(scopes)) return token!.value;
+  // Android app: Android's own Google account picker (Google blocks web sign-in inside apps).
+  if (nativeGoogleAvailable()) {
+    const wantedNative = [...new Set([...(token ? [...token.scopes] : []), ...SCOPES.profile, ...scopes])];
+    try {
+      const r = await nativeGoogleLogin(wantedNative);
+      // Google's screen has a tick box per permission (unticked by default): find out what was really allowed.
+      const granted = (await grantedScopes(r.token)) ?? new Set(wantedNative);
+      token = { value: r.token, expiresAt: Date.now() + 55 * 60_000, scopes: granted };
+      const missingNative = scopes.filter((sc) => !granted.has(sc));
+      if (missingNative.length) {
+        throw new Error(
+          missingNative.some((sc) => sc.includes('photospicker'))
+            ? 'NOTTICKED:Google Photos wasn’t ticked on Google’s screen. Tap again and tick the Google Photos box (“See and download photos you select”).'
+            : 'NOTTICKED:Some permissions weren’t ticked on Google’s screen. Tap again and tick every box Mimzi asks for.',
+        );
+      }
+      quietFailed = false;
+      return r.token;
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e);
+      if (msg.startsWith('NOTTICKED:')) throw new GoogleAuthError(msg.slice('NOTTICKED:'.length), 'denied');
+      throw new GoogleAuthError(
+        /cancel/i.test(msg) ? 'Google sign-in was cancelled.' : /network|internet|offline/i.test(msg) ? 'Couldn’t reach Google. Check the internet connection.' : `Google sign-in failed: ${msg}`,
+        /cancel/i.test(msg) ? 'popup-closed' : /network|internet|offline/i.test(msg) ? 'network' : 'unknown',
+      );
+    }
+  }
   const oauth2 = await loadGis();
   const wanted = [...new Set([...(token ? [...token.scopes] : []), ...SCOPES.profile, ...scopes])];
   return new Promise((resolve, reject) => {
@@ -140,7 +168,58 @@ export async function fetchProfile(accessToken: string, fetchImpl: typeof fetch 
 export async function signOut(): Promise<void> {
   const t = token?.value;
   token = null;
+  if (nativeGoogleAvailable()) {
+    await nativeGoogleLogout();
+    return;
+  }
   if (t && window.google?.accounts?.oauth2) {
     await new Promise<void>((resolve) => window.google!.accounts!.oauth2!.revoke(t, resolve));
   }
+}
+
+let quietFailed = false;
+/**
+ * Android app only: get access again without any screen (after Mimzi was closed, or the hourly
+ * token ran out), so automatic backup keeps going. Returns null when that isn't possible; then a
+ * grown-up taps Sync now once. After one failure it doesn't keep retrying until a tap succeeds.
+ */
+export async function quietToken(scopes: string[], email?: string): Promise<string | null> {
+  if (hasValidToken(scopes)) return token!.value;
+  if (!nativeGoogleAvailable() || quietFailed) return null;
+  const wanted = [...new Set([...SCOPES.profile, ...scopes])];
+  try {
+    const r = await Promise.race([
+      nativeGoogleSilent(wanted),
+      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('Timed out.')), 20_000)),
+    ]);
+    if (email && r.email && r.email.toLowerCase() !== email.toLowerCase()) throw new Error('Different account.');
+    token = { value: r.token, expiresAt: Date.now() + 55 * 60_000, scopes: new Set(wanted) };
+    return r.token;
+  } catch {
+    quietFailed = true;
+    return null;
+  }
+}
+
+/** Can Mimzi sync right now without a tap? (a live token, or the Android app can reconnect quietly) */
+export function canSyncQuietly(scopes: string[]): boolean {
+  return hasValidToken(scopes) || (nativeGoogleAvailable() && !quietFailed);
+}
+
+/** The permissions Google really granted for this access (null if Google couldn't be asked). */
+export async function grantedScopes(accessToken: string): Promise<Set<string> | null> {
+  try {
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { scope?: string };
+    return new Set((j.scope ?? '').split(' ').filter(Boolean));
+  } catch {
+    return null;
+  }
+}
+
+/** Google refused a permission Mimzi thought it had: forget it so the next tap asks again. */
+export function forgetScopes(scopes: string[]): void {
+  if (!token) return;
+  for (const sc of scopes) token.scopes.delete(sc);
 }
