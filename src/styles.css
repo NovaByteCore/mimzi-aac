@@ -1449,3 +1449,12 @@ button.sync-status { border: 0; cursor: pointer; min-height: 40px; }
 .order-btn { min-width: 48px; min-height: 48px; font-size: 20px; }
 .order-check { font-size: 18px; }
 .touch-settings { border: 2px solid #e2ddd3; border-radius: 12px; padding: 8px 12px; }
+
+/* Arrange mode on the board */
+.arranging [data-arrange-id] { cursor: grab; touch-action: none; outline: 2px dashed rgba(59, 130, 246, 0.55); outline-offset: -2px; }
+.arranging .arrange-dragging { cursor: grabbing; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25); transition: none !important; }
+.arranging .arrange-target { outline: 4px solid #2563eb; outline-offset: -4px; background-color: #dbeafe; }
+.arrange-banner { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #dbeafe; border: 2px solid #93c5fd; border-radius: 14px; width: 100%; }
+.arrange-banner span { flex: 1; }
+.arrange-banner .btn { min-height: 48px; min-width: 96px; font-size: 18px; }
+.arrange-cta { margin: 8px 0 16px; }

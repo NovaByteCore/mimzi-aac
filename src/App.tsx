@@ -11,7 +11,6 @@ import { GroupsSheet } from './components/GroupsSheet';
 import { TileButton } from './components/TileButton';
 import { TileFace } from './components/TileFace';
 import { HoldButton } from './components/HoldButton';
-import { orderedTiles } from './lib/grid';
 import { sentenceReducer, sentenceText } from './lib/sentence';
 import { speakText, speakTile, spokenFor, type SpeakOptions } from './lib/speech';
 import { HOME_PAGE } from './data/vocabulary';
@@ -23,7 +22,10 @@ import { ParentGate } from './parent/ParentGate';
 import type { ParentStart } from './parent/ParentMode';
 import { isPreview, listenForChanges, previewPage } from './lib/preview';
 import { navOrder, orderFavorites } from './parent/ArrangePanel';
+import type { NavTab } from './types';
 import { warmUpNativeTts } from './lib/nativeTts';
+import { orderedTiles } from './lib/grid';
+import { moveTo, useDragArrange, type ArrangeGroup } from './lib/useDragArrange';
 import { ParentMode } from './parent/ParentMode';
 import { MyDayView } from './components/MyDayView';
 import { ScheduleEditor } from './parent/schedule/ScheduleEditor';
@@ -37,6 +39,9 @@ export function App() {
   const wordsToReview = grow.remind && grow.items.some((item) => item.status === 'pending');
   const [view, setView] = useState<View>('talk');
   const [gateOpen, setGateOpen] = useState(false);
+  /** Arrange mode (opened from Grown-ups): drag pictures, Quick Words and bottom tabs on the real board. */
+  const [arranging, setArranging] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   /** Where Parent Mode opens after the PIN (an "Edit" button opens it right at that page's words). */
   const [parentStart, setParentStart] = useState<ParentStart | undefined>(undefined);
   const editInParent = (start: ParentStart) => {
@@ -76,6 +81,11 @@ export function App() {
   }, [categories, categoryId]);
 
   const tilesById = useMemo(() => new Map(tiles.map((t) => [t.id, t])), [tiles]);
+
+  // Arrange mode: what a drop means depends on the page being shown (set further down each render).
+  const dropRef = useRef<(group: ArrangeGroup, id: string, targetId: string) => void>(() => undefined);
+  const onArrangeDrop = useMemo(() => (group: ArrangeGroup, id: string, targetId: string) => dropRef.current(group, id, targetId), []);
+  useDragArrange(rootRef, arranging && !isPreview, onArrangeDrop);
   const [recentPics, setRecentPics] = useState<RecentPicture[]>([]);
   useEffect(() => {
     void getRecentPictures().then(setRecentPics);
@@ -135,6 +145,11 @@ export function App() {
   };
 
   const onTap = (tile: Tile) => {
+    if (arranging) {
+      // While arranging, folders still open (to arrange other pages); words don't speak.
+      if (tile.linkTo) setStack((st) => [...st.filter((p) => p !== tile.linkTo), tile.linkTo!]);
+      return;
+    }
     // Optional guard against accidental double taps (Parent Mode → Mimzi Voice).
     const now = Date.now();
     if (settings.repeatGuardMs > 0 && lastTap.current.id === tile.id && now - lastTap.current.at < settings.repeatGuardMs) return;
@@ -196,6 +211,11 @@ export function App() {
     return (
       <ParentMode
         start={parentStart}
+        onArrangeBoard={() => {
+          setParentStart(undefined);
+          setArranging(true);
+          setView('talk');
+        }}
         onExit={() => {
           setParentStart(undefined);
           setView('talk');
@@ -243,14 +263,41 @@ export function App() {
     emptyMessage = 'A grown-up can add family photos in Parent Mode.';
   }
 
+  dropRef.current = (group, id, targetId) => {
+    if (group === 'quick') {
+      void store.updateSettings({ quickTileIds: moveTo(settings.quickTileIds, id, targetId) });
+    } else if (group === 'nav') {
+      void store.updateSettings({ navOrder: moveTo(navOrder(settings.navOrder), id as NavTab, targetId as NavTab) });
+    } else if (view === 'favorites') {
+      void store.updateSettings({ favoriteOrder: moveTo(boardTiles.map((t) => t.id), id, targetId) });
+    } else {
+      // A page (or My People): the words in the order shown, then any hidden ones keep their place after.
+      const pageId = view === 'people' ? 'family' : categoryId;
+      const all = orderedTiles(tiles, pageId);
+      const shown = all.filter((t) => !t.hidden).map((t) => t.id);
+      const next = [...moveTo(shown, id, targetId), ...all.filter((t) => t.hidden).map((t) => t.id)];
+      void store.saveTileOrders(next.map((tid, i) => ({ id: tid, order: i })));
+    }
+  };
+
   return (
     <div
-      className={`app child-view${settings.highContrast ? ' high-contrast' : ''}${settings.reducedMotion ? ' reduced-motion' : ''}${isPreview ? ' is-preview' : ''}`}
+      ref={rootRef}
+      className={`app child-view${arranging ? ' arranging' : ''}${settings.highContrast ? ' high-contrast' : ''}${settings.reducedMotion ? ' reduced-motion' : ''}${isPreview ? ' is-preview' : ''}`}
       inert={isPreview || undefined}
       style={{ ['--text-scale' as string]: settings.textScale, ['--quick-scale' as string]: settings.quickScale ?? 1, ['--tile-gap' as string]: `${settings.tileGap}px` }}
     >
       <header className="top-bar">
-        {settings.showSentenceBar ? (
+        {arranging ? (
+          <div className="arrange-banner" role="status" data-testid="arrange-banner">
+            <span>
+              <strong>Arranging.</strong> Drag a picture, Quick Word or bottom tab onto another to move it there. Tap a folder or tab to arrange other pages.
+            </span>
+            <button type="button" className="btn btn-primary" onClick={() => setArranging(false)} data-testid="arrange-done">
+              Done
+            </button>
+          </div>
+        ) : settings.showSentenceBar ? (
           <SentenceBar
             items={sentence}
             tilesById={tilesById}
@@ -375,7 +422,7 @@ export function App() {
           .map((id) => {
             const meta = { talk: ['talk', 'Talk'], myday: ['day', 'My Day'], favorites: ['star', 'Favorites'], people: ['people', 'My People'] }[id] as [string, string];
             return (
-              <button key={id} type="button" className={`nav-btn${view === id ? ' nav-on' : ''}`} onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined}>
+              <button key={id} type="button" className={`nav-btn${view === id ? ' nav-on' : ''}`} onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined} data-arrange-id={id} data-arrange-group="nav">
                 <Icon name={meta[0]} size={26} /> {meta[1]}
               </button>
             );

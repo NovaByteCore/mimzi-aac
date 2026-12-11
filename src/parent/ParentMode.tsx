@@ -74,7 +74,7 @@ export interface ParentStart {
   categoryId?: string;
 }
 
-export function ParentMode({ onExit, start }: { onExit: () => void; start?: ParentStart }) {
+export function ParentMode({ onExit, start, onArrangeBoard }: { onExit: () => void; start?: ParentStart; onArrangeBoard?: () => void }) {
   const { settings, tiles, sync, syncNow, grow } = useMimzi();
   const waiting = grow.remind ? pendingItems(grow).length : 0;
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'words');
@@ -146,7 +146,7 @@ export function ParentMode({ onExit, start }: { onExit: () => void; start?: Pare
         {tab === 'grow' && <GrowPanel />}
         {tab === 'groups' && <CategoriesPanel />}
         {tab === 'quick' && <QuickWordsPanel />}
-        {tab === 'arrange' && <ArrangePanel />}
+        {tab === 'arrange' && <ArrangePanel onArrangeBoard={onArrangeBoard} />}
         {tab === 'voice' && <VoicePanel />}
         {tab === 'symbols' && <SymbolLibraryPanel />}
         {tab === 'photos' && <PhotoLibraryPanel />}

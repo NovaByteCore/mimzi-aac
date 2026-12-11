@@ -71,7 +71,7 @@ function OrderList<T>({
  * Put things in order: the bottom tabs (and which show), the Favorites words and the My People
  * words. Each change is saved right away and shows on the board.
  */
-export function ArrangePanel() {
+export function ArrangePanel({ onArrangeBoard }: { onArrangeBoard?: () => void } = {}) {
   const { tiles, settings, updateSettings, saveTileOrders, mediaUrls } = useMimzi();
   const [section, setSection] = useState<'tabs' | 'favorites' | 'people'>('tabs');
   const live = useMemo(() => tiles.filter((t) => !t.deletedAt), [tiles]);
@@ -90,6 +90,14 @@ export function ArrangePanel() {
   return (
     <section className="panel">
       <h2>Arrange</h2>
+      {onArrangeBoard && (
+        <div className="arrange-cta">
+          <button type="button" className="btn btn-primary big-btn" onClick={onArrangeBoard} data-testid="arrange-on-board">
+            Drag to arrange on the board
+          </button>
+          <p className="muted">Opens Hugo’s board: drag any picture, Quick Word or bottom tab to a new spot. Tap Done when finished.</p>
+        </div>
+      )}
       <div className="chip-row" role="tablist" aria-label="What to arrange">
         {(
           [

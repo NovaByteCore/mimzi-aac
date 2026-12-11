@@ -2997,3 +2997,47 @@ test('Android app: if the Google Photos box was not ticked, Mimzi says so and as
   await page.waitForFunction((n) => (window as unknown as { __logins: number }).__logins > n, before);
   await ctx.close();
 });
+
+test('Arrange mode: drag pictures, Quick Words and bottom tabs on the real board; words don’t speak while arranging', async () => {
+  const { ctx, page } = await openApp({ width: 960, height: 600 });
+  const drag = async (from: string, to: string) => {
+    const a = (await page.locator(from).boundingBox())!;
+    const b = (await page.locator(to).boundingBox())!;
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  const boardIds = () => page.locator('.board-grid .tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-tile-id')));
+  await enterParentMode(page);
+  await page.getByRole('tab', { name: 'Arrange & tabs' }).click();
+  await page.getByTestId('arrange-on-board').click();
+  await page.getByTestId('arrange-banner').waitFor();
+
+  // Board: drag the first word onto the third.
+  const before = await boardIds();
+  await drag(`.board-grid [data-tile-id="${before[0]}"]`, `.board-grid [data-tile-id="${before[2]}"]`);
+  await expectEventually(async () => (await boardIds())[2] === before[0], 'first word moved to the third spot');
+  assert.equal((await boardIds())[0], before[1]);
+  assert.equal(await page.getByTestId('sentence-chip').count(), 0, 'nothing spoken while arranging');
+
+  // Quick Words: last onto first.
+  const quickIds = () => page.locator('.quick-bar .tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-tile-id')));
+  const q = await quickIds();
+  await drag(`.quick-bar [data-tile-id="${q[q.length - 1]}"]`, `.quick-bar [data-tile-id="${q[0]}"]`);
+  await expectEventually(async () => (await quickIds())[0] === q[q.length - 1], 'quick word moved first');
+
+  // Bottom tabs: My People onto Talk.
+  await drag('.main-nav [data-arrange-id="people"]', '.main-nav [data-arrange-id="talk"]');
+  await expectEventually(async () => /My People/.test((await page.locator('.main-nav .nav-btn').first().textContent()) ?? ''), 'My People first');
+
+  await page.getByTestId('arrange-done').click();
+  await page.getByTestId('arrange-banner').waitFor({ state: 'detached' });
+  // Kept after reopening.
+  await page.reload();
+  await page.locator('.board-grid .tile').first().waitFor();
+  assert.equal((await boardIds())[2], before[0]);
+  assert.equal((await quickIds())[0], q[q.length - 1]);
+  await ctx.close();
+});

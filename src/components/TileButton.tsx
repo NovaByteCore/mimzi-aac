@@ -39,6 +39,7 @@ export function TileButton({ tile, photoUrl, onTap, compact }: Props) {
       type="button"
       className={`tile tile-${color}${active ? ' tile-active' : ''}${compact ? ' tile-compact' : ''}${photoUrl ? ' tile-has-photo' : ''}${isFolder ? ' tile-folder' : ''}`}
       data-tile-id={tile.id}
+      data-arrange-id={tile.id}
       data-word-type={tile.wordType}
       aria-label={isFolder ? `${tile.label} (folder)` : tile.label}
       onPointerDown={(e) => {
